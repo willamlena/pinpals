@@ -149,3 +149,62 @@ function matchDial(q) {
   }
   return matchCountries(q).filter(c => DIAL[c.cc]);
 }
+
+/* ---------- Phone with country code (guest page + app form) ---------- */
+const dialFor = d => COUNTRIES.filter(x => DIAL[x.cc] === d).sort((a, b) => dialMain(a) - dialMain(b))[0];
+// "+49 170 1234" → { cc: 'de', num: '170 1234' }. Without a code: { cc: '', num }.
+function splitPhone(value) {
+  const v = String(value || '').trim().replace(/^00/, '+');
+  if (v.startsWith('+')) {
+    const digits = v.replace(/\D/g, '');
+    for (let n = 4; n >= 1; n--) {
+      const c = dialFor('+' + digits.slice(0, n));
+      if (c) { let seen = 0, i = 0; while (seen < n) { if (/\d/.test(v[i])) seen++; i++; } return { cc: c.cc, num: v.slice(i).trim() }; }
+    }
+  }
+  return { cc: '', num: v };
+}
+function phoneHtml(id, icon, placeholder, icons) {
+  return `<div class="phonerow">
+    <div class="combo dial"><span class="cflag" id="${id}-dflag">${icons.globe}</span><input class="input" id="${id}-dial" maxlength="40" placeholder="+…" aria-label="Country code" autocomplete="off" inputmode="tel"><button type="button" class="cbtn" tabindex="-1" aria-label="Show country codes">${icons.down}</button></div>
+    <div class="prefix"><span class="ic">${icon}</span><input id="${id}" type="tel" maxlength="40" placeholder="${placeholder}" autocomplete="tel-national"></div>
+  </div>`;
+}
+// homeCc(): the country they live in (shown first, and suggested as the code).
+function phoneBind(id, initial, homeCc, icons) {
+  const dial = $('#' + id + '-dial'), fl = $('#' + id + '-dflag'), num = $('#' + id);
+  let cc = '', touched = false;
+  const set = c => { cc = c; dial.value = DIAL[c]; fl.innerHTML = flag(c); };
+  const s = splitPhone(initial);
+  if (s.cc) { set(s.cc); touched = true; }
+  num.value = s.num;
+  const item = c => ({ c, html: `<span class="fl">${flag(c.cc)}</span><span><b>${esc(DIAL[c.cc])}</b> <small>${esc(c.name)}</small></span>` });
+  combo(dial, (q, emit) => {
+    const all = (!q || (cc && q === DIAL[cc])) ? COUNTRIES.filter(c => DIAL[c.cc]) : matchDial(q);
+    const home = COUNTRIES.find(c => c.cc === homeCc());
+    if (home && all.includes(home)) { all.splice(all.indexOf(home), 1); all.unshift(home); }
+    emit(all.length ? all.map(item) : [{ head: 'Type the code, e.g. +49' }]);
+  }, it => { touched = true; set(it.c.cc); num.focus(); });
+  dial.addEventListener('input', () => {
+    touched = true;
+    const d = '+' + dial.value.trim().replace(/^00/, '').replace(/\D/g, '');
+    const h = homeCc(), c = h && DIAL[h] === d ? COUNTRIES.find(x => x.cc === h) : dialFor(d);
+    cc = c ? c.cc : ''; fl.innerHTML = c ? flag(c.cc) : icons.globe;
+  });
+  // Whole number with "+49…" typed into the number field: move the code over.
+  num.addEventListener('blur', () => { const t = splitPhone(num.value); if (t.cc) { touched = true; set(t.cc); num.value = t.num; } });
+  return {
+    suggest(c) { if (!touched && DIAL[c]) set(c); },
+    focusDial() { dial.focus(); },
+    // '' = no number, null = number without a country code, otherwise "+43 664 1234567"
+    value() {
+      const n0 = num.value.trim(); if (!n0) return '';
+      const t = splitPhone(n0); if (t.cc) return DIAL[t.cc] + ' ' + t.num;
+      const code = '+' + dial.value.trim().replace(/^00/, '').replace(/\D/g, '');
+      if (code === '+') return null;
+      let n = n0.replace(/[^\d\s\-()/.]/g, '').trim();
+      if (code !== '+39') n = n.replace(/^0+/, ''); // 0664… → +43 664… (Italy keeps its 0)
+      return code + ' ' + n;
+    }
+  };
+}

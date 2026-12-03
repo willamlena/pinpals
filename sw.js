@@ -1,5 +1,5 @@
 // Pinpals service worker – bump VERSION on every change
-const VERSION = 'pinpals-v6';
+const VERSION = 'pinpals-v7';
 const SHELL = ['./', 'index.html', 'style.css', 'places.js', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
   'https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css', 'https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js',

@@ -579,8 +579,12 @@ function renderForm(id) {
 
       <div class="card">
         <h2>Contact</h2>
-        ${[['whatsapp', I.wa, 'WhatsApp, with country code (+62…)', 'tel'], ['instagram', I.ig, 'Instagram username', 'text'], ['facebook', I.fb, 'Facebook name or link', 'text'],
-           ['email', I.mail, 'Email', 'email'], ['phone', I.phone, 'Phone (if different)', 'tel'], ['other', I.link, 'Other link (TikTok, website…)', 'text']]
+        <div class="field">${phoneHtml('whatsapp', I.wa, 'WhatsApp number', I)}</div>
+        ${[['instagram', I.ig, 'Instagram username', 'text'], ['facebook', I.fb, 'Facebook name or link', 'text'],
+           ['email', I.mail, 'Email', 'email']]
+          .map(([k, ic, ph, t]) => `<div class="field"><div class="prefix"><span class="ic">${ic}</span><input id="${k}" type="${t}" placeholder="${ph}" value="${v(k)}" ${t === 'text' ? 'autocapitalize="off"' : ''}></div></div>`).join('')}
+        <div class="field">${phoneHtml('phone', I.phone, 'Phone (if different)', I)}</div>
+        ${[['other', I.link, 'Other link (TikTok, website…)', 'text']]
           .map(([k, ic, ph, t]) => `<div class="field"><div class="prefix"><span class="ic">${ic}</span><input id="${k}" type="${t}" placeholder="${ph}" value="${v(k)}" ${t === 'text' ? 'autocapitalize="off"' : ''}></div></div>`).join('')}
       </div>
 
@@ -631,7 +635,7 @@ function renderForm(id) {
   const setPlace = (pl, move = true) => {
     Object.assign(p, { city: pl.city, region: pl.region, country: pl.country, cc: pl.cc, lat: pl.lat, lng: pl.lng });
     $('#city').value = pl.city || ''; $('#country').value = pl.country || '';
-    $('#cflag').innerHTML = p.cc ? flag(p.cc) : I.globe;
+    $('#cflag').innerHTML = p.cc ? flag(p.cc) : I.globe; if (p.cc) suggestDial(p.cc);
     showPicked(); placeMarker(move);
   };
   const showPicked = () => {
@@ -679,12 +683,18 @@ function renderForm(id) {
   }, async it => {
     const changed = it.c.cc !== p.cc;
     p.country = it.c.name; p.cc = it.c.cc;
-    $('#country').value = it.c.name; $('#cflag').innerHTML = flag(it.c.cc);
+    $('#country').value = it.c.name; $('#cflag').innerHTML = flag(it.c.cc); suggestDial(it.c.cc);
     if (changed && p.city) { p.city = ''; p.region = ''; delete p.lat; delete p.lng; $('#city').value = ''; if (formMarker) { formMarker.remove(); formMarker = null; } showPicked(); }
     $('#city').focus();
     if (changed && formMap) { try { const b = await countryBounds(it.c.cc); if (b && p.lat == null) formMap.fitBounds(b.bounds, { maxZoom: 7 }); } catch (e) {} }
   });
   $('#country').addEventListener('input', () => { const c = findCountry($('#country').value); $('#cflag').innerHTML = c ? flag(c.cc) : I.globe; });
+
+  // Phone numbers with country code (suggested from the country they live in)
+  const homeCc = () => { const c = findCountry($('#country').value); return c ? c.cc : (p.cc || ''); };
+  const phones = { whatsapp: phoneBind('whatsapp', p.whatsapp, homeCc, I), phone: phoneBind('phone', p.phone, homeCc, I) };
+  const suggestDial = cc => Object.values(phones).forEach(x => x.suggest(cc));
+  suggestDial(homeCc());
 
   // Town / city: your places + live suggestions
   let cityTimer;
@@ -718,7 +728,12 @@ function renderForm(id) {
   // Save
   $('#f').onsubmit = async e => {
     e.preventDefault();
-    ['name', 'metPlace', 'metDate', 'birthday', 'whatsapp', 'instagram', 'facebook', 'email', 'phone', 'other', 'notes'].forEach(k => { p[k] = $('#' + k).value.trim(); if (!p[k]) delete p[k]; });
+    for (const k of ['whatsapp', 'phone']) {
+      const v = phones[k].value();
+      if (v === null) { toast('Please add the country code'); phones[k].focusDial(); return; }
+      if (v) p[k] = v; else delete p[k];
+    }
+    ['name', 'metPlace', 'metDate', 'birthday', 'instagram', 'facebook', 'email', 'other', 'notes'].forEach(k => { p[k] = $('#' + k).value.trim(); if (!p[k]) delete p[k]; });
     if (p.instagram) p.instagram = handle(p.instagram);
     const city = $('#city').value.trim();
     let country = $('#country').value.trim();
