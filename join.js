@@ -68,7 +68,11 @@ function renderForm() {
       </div>
       <div class="card">
         <h2>How can we reach you?</h2>
-        <div class="field"><div class="prefix"><span class="ic">${I.wa}</span><input id="whatsapp" type="tel" maxlength="60" placeholder="Phone / WhatsApp (+62…)" autocomplete="tel"></div></div>
+        <div class="field"><label for="whatsapp">Phone / WhatsApp</label>
+          <div class="phonerow">
+            <div class="combo dial"><span class="cflag" id="dflag">${I.globe}</span><input class="input" id="dial" maxlength="40" placeholder="+…" aria-label="Country code" autocomplete="off" inputmode="tel"><button type="button" class="cbtn" tabindex="-1" aria-label="Show country codes">${I.down}</button></div>
+            <div class="prefix"><span class="ic">${I.wa}</span><input id="whatsapp" type="tel" maxlength="40" placeholder="Number" autocomplete="tel-national"></div>
+          </div></div>
         <div class="field"><div class="prefix"><span class="ic">${I.ig}</span><input id="instagram" type="text" maxlength="200" placeholder="Instagram username" autocapitalize="off" autocorrect="off"></div></div>
         <div class="field"><div class="prefix"><span class="ic">${I.mail}</span><input id="email" type="email" maxlength="200" placeholder="Email (optional)" autocomplete="email"></div></div>
       </div>
@@ -86,9 +90,46 @@ function renderForm() {
     if (it.c.cc !== p.cc) { Object.keys(p).forEach(k => delete p[k]); $('#city').value = ''; }
     p.cc = it.c.cc; p.country = it.c.name;
     $('#country').value = it.c.name; $('#cflag').innerHTML = flag(it.c.cc);
+    suggestDial(it.c.cc);
     $('#city').focus();
   });
   $('#country').addEventListener('input', () => { const c = findCountry($('#country').value); $('#cflag').innerHTML = c ? flag(c.cc) : I.globe; });
+
+  // Phone country code: type "+49" or "Germany", or pick. Filled in from the country they live in.
+  let dialCc = '', dialTouched = false;
+  const setDial = cc => { dialCc = cc; $('#dial').value = DIAL[cc]; $('#dflag').innerHTML = flag(cc); };
+  const suggestDial = cc => { if (!dialTouched && DIAL[cc]) setDial(cc); };
+  const dialItem = c => ({ c, html: `<span class="fl">${flag(c.cc)}</span><span><b>${esc(DIAL[c.cc])}</b> <small>${esc(c.name)}</small></span>` });
+  combo($('#dial'), (q, emit) => {
+    const all = (!q || (dialCc && q === DIAL[dialCc])) ? COUNTRIES.filter(c => DIAL[c.cc]) : matchDial(q);
+    const home = findCountry($('#country').value);
+    if (home && DIAL[home.cc] && all.includes(home)) all.splice(all.indexOf(home), 1), all.unshift(home);
+    emit(all.length ? all.map(dialItem) : [{ head: 'Type the code, e.g. +49' }]);
+  }, it => { dialTouched = true; setDial(it.c.cc); $('#whatsapp').focus(); });
+  $('#dial').addEventListener('input', () => {
+    dialTouched = true;
+    const v = $('#dial').value.trim().replace(/^00/, '+'), d = '+' + v.replace(/\D/g, '');
+    const home = findCountry($('#country').value);
+    const c = home && DIAL[home.cc] === d ? home : COUNTRIES.filter(x => DIAL[x.cc] === d).sort((a, b) => dialMain(a) - dialMain(b))[0];
+    dialCc = c ? c.cc : ''; $('#dflag').innerHTML = c ? flag(c.cc) : I.globe;
+  });
+  // Someone types the whole number with "+49…" into the number field: move the code over.
+  $('#whatsapp').addEventListener('blur', () => {
+    const v = $('#whatsapp').value.trim().replace(/^00/, '+'); if (!v.startsWith('+')) return;
+    const digits = v.replace(/\D/g, '');
+    for (let n = 4; n >= 1; n--) {
+      const d = '+' + digits.slice(0, n), c = COUNTRIES.filter(x => DIAL[x.cc] === d).sort((a, b) => dialMain(a) - dialMain(b))[0];
+      if (c) { dialTouched = true; setDial(c.cc); let seen = 0, i = 0; while (seen < n) { if (/\d/.test(v[i])) seen++; i++; } $('#whatsapp').value = v.slice(i).trim(); return; }
+    }
+  });
+  const fullPhone = () => {
+    const num = $('#whatsapp').value.trim(); if (!num) return '';
+    const code = '+' + $('#dial').value.trim().replace(/^00/, '').replace(/\D/g, '');
+    if (code === '+') return null; // number but no country code
+    let n = num.replace(/[^\d\s\-()]/g, '').trim();
+    if (code !== '+39') n = n.replace(/^0+/, ''); // 0664… → +43 664… (Italy keeps its 0)
+    return code + ' ' + n;
+  };
 
   // Town: live suggestions
   let timer;
@@ -104,15 +145,16 @@ function renderForm() {
     }, 300);
   }, it => {
     Object.assign(p, it.pl);
-    $('#city').value = it.pl.city; $('#country').value = it.pl.country; $('#cflag').innerHTML = flag(it.pl.cc);
+    $('#city').value = it.pl.city; $('#country').value = it.pl.country; $('#cflag').innerHTML = flag(it.pl.cc); suggestDial(it.pl.cc);
   });
 
   $('#f').onsubmit = async e => {
     e.preventDefault();
     const val = id => $('#' + id).value.trim();
-    const d = { name: val('name'), whatsapp: val('whatsapp'), email: val('email'),
+    const d = { name: val('name'), whatsapp: fullPhone(), email: val('email'),
       instagram: val('instagram').replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/^@/, '').replace(/[/?#].*$/, '') };
     if (!d.name) { toast('Please add your name'); $('#name').focus(); return; }
+    if (d.whatsapp === null) { toast('Please add your country code'); $('#dial').focus(); return; }
     // Place: the one picked from the list, otherwise look up what they typed.
     const city = val('city'); let country = val('country');
     const fc = findCountry(country); if (fc) country = fc.name;
