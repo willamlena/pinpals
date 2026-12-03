@@ -112,6 +112,7 @@ const Sync = {
       await this.push(); await this.pull();
       this.last = new Date().toISOString(); localStorage.setItem(LKEY, this.last);
       this.setState('ok');
+      fixMissingPins();
     } catch (e) {
       console.warn('Sync failed', e);
       this.setState(navigator.onLine ? 'error' : 'offline', e && e.message || String(e));
@@ -367,13 +368,26 @@ async function toggleNear() {
 /* ---------- Countries ---------- */
 const CC_LIST = ('ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq br bs bt bv bw by bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg eh er es et fi fj fk fm fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa re ro rs ru rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug um us uy uz va vc ve vg vi vn vu wf ws xk ye yt za zm zw').split(' ');
 const COUNTRIES = (() => {
-  let dn = null; try { dn = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) {}
-  return CC_LIST.map(cc => ({ cc, name: dn ? dn.of(cc.toUpperCase()) : cc.toUpperCase() })).sort((a, b) => a.name.localeCompare(b.name));
+  let en = null, de = null;
+  try { en = new Intl.DisplayNames(['en'], { type: 'region' }); de = new Intl.DisplayNames(['de'], { type: 'region' }); } catch (e) {}
+  return CC_LIST.map(cc => ({ cc, name: en ? en.of(cc.toUpperCase()) : cc.toUpperCase(), de: de ? de.of(cc.toUpperCase()) : '' }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 })();
-const ALIAS = { usa: 'us', america: 'us', 'united states of america': 'us', uk: 'gb', england: 'gb', scotland: 'gb', wales: 'gb', britain: 'gb', holland: 'nl', 'south korea': 'kr', korea: 'kr', turkey: 'tr', czech: 'cz', 'czech republic': 'cz', burma: 'mm', 'ivory coast': 'ci', uae: 'ae', emirates: 'ae', bali: 'id', deutschland: 'de', österreich: 'at', schweiz: 'ch', italien: 'it', spanien: 'es', indonesien: 'id' };
+// Other ways people write a country (German names are added automatically).
+const ALIAS = (() => {
+  const raw = { usa: 'us', us: 'us', 'u.s.': 'us', 'u.s.a.': 'us', america: 'us', amerika: 'us', 'united states of america': 'us', 'vereinigte staaten': 'us',
+    uk: 'gb', 'u.k.': 'gb', england: 'gb', scotland: 'gb', schottland: 'gb', wales: 'gb', britain: 'gb', 'great britain': 'gb', grossbritannien: 'gb', 'großbritannien': 'gb',
+    holland: 'nl', 'the netherlands': 'nl', 'south korea': 'kr', korea: 'kr', turkey: 'tr', tuerkei: 'tr', czech: 'cz', 'czech republic': 'cz', tschechien: 'cz',
+    burma: 'mm', 'ivory coast': 'ci', uae: 'ae', emirates: 'ae', dubai: 'ae', bali: 'id', lombok: 'id', java: 'id', sulawesi: 'id', schweiz: 'ch', vietnam: 'vn', 'viet nam': 'vn',
+    russia: 'ru', laos: 'la', 'hong kong': 'hk', macau: 'mo', taiwan: 'tw', 'the bahamas': 'bs', 'cape verde': 'cv', swaziland: 'sz', 'east timor': 'tl', 'timor leste': 'tl' };
+  const m = {};
+  COUNTRIES.forEach(c => { if (c.de) m[norm(c.de)] = c.cc; });
+  Object.entries(raw).forEach(([k, v]) => { m[norm(k)] = v; });
+  return m;
+})();
 const countryName = cc => { const c = COUNTRIES.find(x => x.cc === cc); return c ? c.name : ''; };
 function findCountry(text) {
-  const t = norm(text).trim(); if (!t) return null;
+  const t = norm(text).trim().replace(/\s+/g, ' '); if (!t) return null;
   if (ALIAS[t]) return COUNTRIES.find(c => c.cc === ALIAS[t]);
   return COUNTRIES.find(c => norm(c.name) === t) || null;
 }
@@ -386,17 +400,41 @@ function rank(name, q) {
 
 /* ---------- Place search ---------- */
 // Photon (photon.komoot.io, OpenStreetMap data) is made for search-as-you-type.
-const PLACE_TYPES = ['city', 'town', 'village', 'municipality', 'suburb', 'hamlet', 'island', 'borough'];
-async function searchPlaces(q, cc) {
+const PLACE_TYPES = ['city', 'town', 'village', 'municipality', 'suburb', 'hamlet', 'island', 'borough', 'quarter'];
+// Nicknames the map data doesn't know.
+const CITY_ALIAS = { nyc: 'New York', 'new york city': 'New York', 'ny city': 'New York', manhattan: 'New York', sf: 'San Francisco',
+  'san fran': 'San Francisco', dc: 'Washington', 'washington dc': 'Washington', 'washington d.c.': 'Washington', saigon: 'Ho Chi Minh City', hcmc: 'Ho Chi Minh City',
+  bkk: 'Bangkok', kl: 'Kuala Lumpur', cdmx: 'Mexico City', 'ciudad de mexico': 'Mexico City', bombay: 'Mumbai', calcutta: 'Kolkata', peking: 'Beijing',
+  bsas: 'Buenos Aires', jogja: 'Yogyakarta', jogjakarta: 'Yogyakarta' };
+async function photon(q, cc) {
   let u = 'https://photon.komoot.io/api/?limit=15&lang=en&osm_tag=place&q=' + encodeURIComponent(q);
   if (cc) u += '&countrycode=' + cc.toUpperCase();
   const r = await fetch(u); if (!r.ok) throw new Error('search');
-  const seen = new Set();
   return (await r.json()).features.filter(f => PLACE_TYPES.includes(f.properties.osm_value)).map(f => {
     const p = f.properties, c = (p.countrycode || '').toLowerCase();
     return { city: p.name, region: p.state || '', country: countryName(c) || p.country || '', cc: c,
       lat: +f.geometry.coordinates[1].toFixed(5), lng: +f.geometry.coordinates[0].toFixed(5) };
-  }).filter(x => { const k = norm(x.city + '|' + x.region + '|' + x.cc); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 8);
+  });
+}
+async function searchPlaces(q, cc) {
+  const nq = norm(q).trim().replace(/\s+/g, ' ');
+  const tries = [CITY_ALIAS[nq] || q];
+  const short = q.replace(/\s+(city|town|village|stadt)$/i, '').trim();   // "Panama City" stays first, "Ubud town" → "Ubud"
+  if (short && short !== tries[0]) tries.push(short);
+  let res = [];
+  for (const t of tries) { res = res.concat(await photon(t, cc)); if (res.length >= 3) break; }
+  const seen = new Set();
+  return res.filter(x => { const k = norm(x.city + '|' + x.region + '|' + x.cc); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 8);
+}
+// For saving a typed town: try harder (also OpenStreetMap Nominatim, one single request).
+async function geocodeOne(city, cc) {
+  try { const r = await searchPlaces(city, cc); if (r.length) return r[0]; } catch (e) {}
+  const q = (CITY_ALIAS[norm(city).trim()] || city);
+  let u = 'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&accept-language=en&q=' + encodeURIComponent(q);
+  if (cc) u += '&countrycodes=' + cc;
+  const r = await fetch(u); if (!r.ok) throw new Error('geocode');
+  const x = (await r.json())[0];
+  return x ? Object.assign(placeFrom(x), { city }) : null;
 }
 async function countryBounds(cc) {
   const u = `https://photon.komoot.io/api/?limit=1&lang=en&osm_tag=place:country&countrycode=${cc.toUpperCase()}&q=${encodeURIComponent(countryName(cc))}`;
@@ -406,7 +444,26 @@ async function countryBounds(cc) {
   const c = [f.geometry.coordinates[1], f.geometry.coordinates[0]];
   return { center: c, bounds: e ? [[e[3], e[0]], [e[1], e[2]]] : [c, c] };
 }
-async function geocode(q, cc) { return searchPlaces(q, cc); }
+
+// People whose town has no pin yet (e.g. saved without internet): find it in the background.
+const pinTried = new Set();
+async function fixMissingPins() {
+  const todo = Store.people.filter(p => p.city && p.lat == null && !pinTried.has(p.id)).slice(0, 10);
+  for (const p of todo) {
+    pinTried.add(p.id);
+    try {
+      const fc = findCountry(p.country || '');
+      const r = await geocodeOne(p.city, fc ? fc.cc : p.cc || '');
+      const cur = Store.get(p.id);
+      if (r && cur && cur.lat == null && cur.city === p.city) {
+        Object.assign(cur, { lat: r.lat, lng: r.lng, cc: r.cc || cur.cc, region: cur.region || r.region, country: cur.country || r.country });
+        if (fc) cur.country = fc.name;
+        Store.upsert(cur); remoteChanged();
+      }
+    } catch (e) { pinTried.delete(p.id); return; } // offline: try again next time
+    await new Promise(res => setTimeout(res, 1200));
+  }
+}
 
 /* ---------- Combobox: type or pick ---------- */
 function combo(input, source, onPick) {
@@ -554,7 +611,7 @@ function renderDetail(id) {
     ${acts ? `<div class="actions">${acts}</div>` : ''}
     <div class="card">
       <div class="kv">${I.home}<div style="flex:1"><div class="k">Lives in</div><div class="v">${esc(loc || '—')}</div>
-        ${p.lat != null ? '<div class="minimap" id="minimap"></div>' : ''}</div></div>
+        ${p.lat != null ? '<div class="minimap" id="minimap"></div>' : `<a class="nopin" href="#/edit/${p.id}">${I.pin}<span>Not on the map yet – tap here and choose the town from the list.</span></a>`}</div></div>
     </div>
     <div class="card">
       ${p.metPlace ? `<div class="kv">${I.meet}<div><div class="k">Where we met</div><div class="v">${esc(p.metPlace)}</div></div></div>` : ''}
@@ -693,8 +750,12 @@ function renderForm(id) {
     showPicked(); placeMarker(move);
   };
   const showPicked = () => {
-    const el = $('#picked'); el.hidden = p.lat == null;
-    $('span', el).textContent = 'Pin set: ' + [p.city, p.region, p.country].filter(Boolean).join(', ');
+    const el = $('#picked'), typed = $('#city').value.trim();
+    const ok = p.lat != null && (!typed || norm(typed) === norm(p.city || ''));
+    el.hidden = !ok && !typed;
+    el.classList.toggle('warn', !ok);
+    el.innerHTML = ok ? `${I.check}<span>Pin set: ${esc([p.city, p.region, p.country].filter(Boolean).join(', '))}</span>`
+      : `${I.pin}<span>Not on the map yet – choose the town from the list or tap the map. When you save, Pinpals also looks it up.</span>`;
   };
   const placeMarker = move => {
     if (!formMap) return;
@@ -729,7 +790,7 @@ function renderForm(id) {
       return emit(res);
     }
     const al = ALIAS[nq] ? COUNTRIES.filter(c => c.cc === ALIAS[nq]) : [];
-    const hits = COUNTRIES.map(c => [c, rank(c.name, nq)]).filter(x => x[1] >= 0).sort((a, b) => a[1] - b[1] || a[0].name.localeCompare(b[0].name)).map(x => x[0]);
+    const hits = COUNTRIES.map(c => [c, Math.max(rank(c.name, nq), c.de ? (rank(c.de, nq) >= 0 ? rank(c.de, nq) + 0.5 : -1) : -1) < 0 ? -1 : Math.min(...[rank(c.name, nq), c.de ? rank(c.de, nq) + 0.5 : -1].filter(v => v >= 0))]).filter(x => x[1] >= 0).sort((a, b) => a[1] - b[1] || a[0].name.localeCompare(b[0].name)).map(x => x[0]);
     const all = [...al, ...hits.filter(c => !al.includes(c))];
     emit(all.length ? all.map(countryItem) : [{ head: 'No country found – just keep typing' }]);
   }, async it => {
@@ -765,6 +826,7 @@ function renderForm(id) {
       } catch (e) { emit([...base, { head: 'No internet – keep it as typed' }]); }
     }, 300);
   }, it => setPlace(it.pl));
+  $('#city').addEventListener('input', showPicked);
   $('#here').onclick = async () => {
     toast('Finding your location…');
     try { const pos = await getPosition(); await pickAt(pos.lat, pos.lng, true); } catch (e) { toast('Location not available'); }
@@ -785,7 +847,7 @@ function renderForm(id) {
     // Typed a place by hand but no pin (or text changed)? Look it up.
     if (city && (p.lat == null || changedText)) {
       try {
-        const r = (await geocode(city, fc ? fc.cc : ''))[0];
+        const r = await geocodeOne(city, fc ? fc.cc : '');
         if (r) { p.lat = r.lat; p.lng = r.lng; p.cc = r.cc; p.region = r.region; if (!p.country) p.country = r.country; }
         else { delete p.lat; delete p.lng; toast('Saved – town not found on the map, tap the map to pin it'); }
       } catch (err) { toast('Saved – map pin will need internet'); }
@@ -818,9 +880,25 @@ function renderSettings() {
     <div class="card">
       <div class="setrow"><div><b>Signed in</b><div class="small muted">${esc(user ? user.email : '')}</div></div>
         <button class="btn danger small" id="out">Sign out</button></div>
-    </div>`;
+    </div>
+    <form class="card form" id="pwf" autocomplete="off">
+      <div class="setrow"><div><b>Change password</b><div class="small muted">For this account (${esc(user ? user.email : '')}).</div></div></div>
+      <div class="field" style="margin-top:12px"><input class="input" id="pw1" type="password" autocomplete="new-password" placeholder="New password (at least 8 characters)" minlength="8" required></div>
+      <div class="field"><input class="input" id="pw2" type="password" autocomplete="new-password" placeholder="New password again" required></div>
+      <button class="btn soft small" type="submit">Save new password</button>
+    </form>`;
   renderSyncCard();
   $('#out').onclick = signOut;
+  $('#pwf').onsubmit = async e => {
+    e.preventDefault();
+    const a = $('#pw1').value, b = $('#pw2').value;
+    if (a.length < 8) return toast('At least 8 characters, please');
+    if (a !== b) return toast('The two passwords are not the same');
+    if (!sb || !navigator.onLine) return toast('You need internet for this');
+    const { error } = await sb.auth.updateUser({ password: a });
+    if (error) return toast(/same/i.test(error.message) ? 'That is already your password' : 'Could not change it: ' + error.message);
+    $('#pw1').value = $('#pw2').value = ''; toast('New password saved');
+  };
   $('#exp').onclick = () => {
     const blob = new Blob([JSON.stringify({ app: 'pinpals', version: 1, exported: new Date().toISOString(), people: Store.people }, null, 1)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
