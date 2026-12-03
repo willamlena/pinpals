@@ -1,9 +1,10 @@
 // Pinpals service worker – bump VERSION on every change
-const VERSION = 'pinpals-v4';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png',
+const VERSION = 'pinpals-v5';
+const SHELL = ['./', 'index.html', 'style.css', 'places.js', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
   'https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css', 'https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js',
-  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js'];
+  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js',
+  'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js'];
 const TILES = 'pinpals-tiles';
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
@@ -12,7 +13,10 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.hostname.includes('nominatim') || u.hostname.includes('supabase')) return;
+  if (e.request.method !== 'GET') return;
+  // Only our own files and the libraries above. Town search, login and sync always go to the internet.
+  const ours = u.origin === location.origin || SHELL.includes(u.href);
+  if (!ours && !u.hostname.includes('tile.openstreetmap.org')) return;
   if (u.hostname.includes('tile.openstreetmap.org')) {
     // Map tiles: cached ones work offline
     e.respondWith(caches.open(TILES).then(async c => {

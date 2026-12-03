@@ -290,3 +290,37 @@ body.route-login #panel { display: block !important; flex: 1 !important; max-wid
 .picked.warn svg { margin-top: 1px; }
 .nopin { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; font-size: 13px; color: #9A7424; }
 .nopin svg { width: 16px; height: 16px; margin-top: 1px; }
+
+/* ---------- Invite (QR) ---------- */
+.invitecard { display: flex; align-items: center; gap: 14px; background: var(--green-soft); color: var(--green); }
+.invitecard .ic { width: 44px; height: 44px; border-radius: 14px; background: var(--card); display: grid; place-items: center; flex: none; }
+.invitecard b { display: block; }
+.invitecard small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.invitecard > svg { margin-left: auto; color: var(--sage); }
+.invnote { text-align: center; margin: 14px 8px; }
+.qrcard { text-align: center; }
+.qrcard .qr { background: #fff; border-radius: 18px; padding: 10px; max-width: 300px; margin: 0 auto; }
+.qrcard .qr svg { width: 100%; height: auto; display: block; stroke: none; }
+.waiting { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 14px; color: var(--muted); font-size: 14px; font-weight: 600; }
+.spin { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid var(--sage); border-top-color: var(--green); animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.invdone { text-align: center; padding: 28px 18px; }
+.invdone .big { font-size: 44px; margin-bottom: 6px; }
+.invdone .av { margin: 0 auto 12px; }
+.invdone h2 { font-size: 26px; }
+.invdone .btnrow { margin-top: 18px; }
+
+/* ---------- Guest page (join.html) ---------- */
+body.join { height: auto; min-height: 100%; }
+.joinpage { max-width: 460px; margin: 0 auto; padding: calc(var(--safe-t) + 28px) 18px calc(var(--safe-b) + 40px); }
+.joinpage .hello { text-align: center; margin-bottom: 20px; }
+.joinpage .hello img { width: 72px; height: 72px; border-radius: 20px; box-shadow: var(--shadow); }
+.joinpage .hello h1 { font-size: 30px; margin-top: 14px; }
+.joinpage .hello p { color: var(--muted); margin: 6px 0 0; }
+.joinpage .req { color: var(--terra); }
+.joinpage .private { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--muted); margin: 4px 6px 16px; }
+.joinpage .private svg { width: 16px; height: 16px; margin-top: 2px; }
+.joinpage .msg { text-align: center; padding: 40px 10px; }
+.joinpage .msg .big { font-size: 52px; }
+.joinpage .msg h1 { font-size: 28px; margin: 10px 0 6px; }
+.joinpage .msg p { color: var(--muted); }

@@ -4,13 +4,8 @@
 'use strict';
 
 /* ---------- Helpers ---------- */
-const $ = (s, el = document) => el.querySelector(s);
-const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const isWide = () => matchMedia('(min-width: 900px)').matches;
-const flag = cc => cc && cc.length === 2 ? String.fromCodePoint(...[...cc.toUpperCase()].map(c => 127397 + c.charCodeAt(0))) : '🌍';
 const fmtDate = d => { if (!d) return ''; const x = new Date(d + 'T12:00:00'); return isNaN(x) ? d : x.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
 const fmtBday = d => { if (!d) return ''; const x = new Date(d + 'T12:00:00'); return isNaN(x) ? d : x.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }); };
 const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -51,7 +46,11 @@ const I = {
   globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5Z"/></svg>',
   camera: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
   down: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
-  check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
+  check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+  qr: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.5"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1.5"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.5"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM14 20.5h1M20.5 14v1"/></svg>',
+  share: '<svg viewBox="0 0 24 24"><path d="M12 15V3.5M7.5 8 12 3.5 16.5 8"/><path d="M6 11H5v9.5h14V11h-1"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></svg>',
+  right: '<svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>'
 };
 
 /* ---------- Storage ---------- */
@@ -155,7 +154,7 @@ const Sync = {
     if (r.deleted) { if (i >= 0) { Store.people.splice(i, 1); return true; } return false; }
     const p = Object.assign({}, r.data, { id: r.id });
     if (i >= 0) { if (JSON.stringify(Store.people[i]) === JSON.stringify(p)) return false; Store.people[i] = p; }
-    else Store.people.push(p);
+    else { Store.people.push(p); if (p.selfAdded && this.last && route !== 'invite') setTimeout(() => toast(`🎉 ${p.name} added themselves`), 50); }
     return true;
   },
   start() {
@@ -182,6 +181,7 @@ const Sync = {
 // Someone else changed something: redraw, but never while a form is open.
 function remoteChanged() {
   const wasEmpty = !$$('.leaflet-marker-icon').length;
+  if (route === 'invite') { checkInvite(); updateMarkers(filtered()); return; }
   if (route === 'edit' || route === 'new') { updateMarkers(filtered()); return; }
   if (wasEmpty) firstFit = false;
   const top = $('#panel').scrollTop;
@@ -365,85 +365,6 @@ async function toggleNear() {
   } catch (e) { near = null; toast('Location not available'); }
 }
 
-/* ---------- Countries ---------- */
-const CC_LIST = ('ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq br bs bt bv bw by bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg eh er es et fi fj fk fm fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa re ro rs ru rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug um us uy uz va vc ve vg vi vn vu wf ws xk ye yt za zm zw').split(' ');
-const COUNTRIES = (() => {
-  let en = null, de = null;
-  try { en = new Intl.DisplayNames(['en'], { type: 'region' }); de = new Intl.DisplayNames(['de'], { type: 'region' }); } catch (e) {}
-  return CC_LIST.map(cc => ({ cc, name: en ? en.of(cc.toUpperCase()) : cc.toUpperCase(), de: de ? de.of(cc.toUpperCase()) : '' }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-})();
-// Other ways people write a country (German names are added automatically).
-const ALIAS = (() => {
-  const raw = { usa: 'us', us: 'us', 'u.s.': 'us', 'u.s.a.': 'us', america: 'us', amerika: 'us', 'united states of america': 'us', 'vereinigte staaten': 'us',
-    uk: 'gb', 'u.k.': 'gb', england: 'gb', scotland: 'gb', schottland: 'gb', wales: 'gb', britain: 'gb', 'great britain': 'gb', grossbritannien: 'gb', 'großbritannien': 'gb',
-    holland: 'nl', 'the netherlands': 'nl', 'south korea': 'kr', korea: 'kr', turkey: 'tr', tuerkei: 'tr', czech: 'cz', 'czech republic': 'cz', tschechien: 'cz',
-    burma: 'mm', 'ivory coast': 'ci', uae: 'ae', emirates: 'ae', dubai: 'ae', bali: 'id', lombok: 'id', java: 'id', sulawesi: 'id', schweiz: 'ch', vietnam: 'vn', 'viet nam': 'vn',
-    russia: 'ru', laos: 'la', 'hong kong': 'hk', macau: 'mo', taiwan: 'tw', 'the bahamas': 'bs', 'cape verde': 'cv', swaziland: 'sz', 'east timor': 'tl', 'timor leste': 'tl' };
-  const m = {};
-  COUNTRIES.forEach(c => { if (c.de) m[norm(c.de)] = c.cc; });
-  Object.entries(raw).forEach(([k, v]) => { m[norm(k)] = v; });
-  return m;
-})();
-const countryName = cc => { const c = COUNTRIES.find(x => x.cc === cc); return c ? c.name : ''; };
-function findCountry(text) {
-  const t = norm(text).trim().replace(/\s+/g, ' '); if (!t) return null;
-  if (ALIAS[t]) return COUNTRIES.find(c => c.cc === ALIAS[t]);
-  return COUNTRIES.find(c => norm(c.name) === t) || null;
-}
-function rank(name, q) {
-  const n = norm(name); if (!q) return 0;
-  if (n.startsWith(q)) return 0;
-  if (n.split(/[\s\-(]+/).some(w => w.startsWith(q))) return 1;
-  return n.includes(q) ? 2 : -1;
-}
-
-/* ---------- Place search ---------- */
-// Photon (photon.komoot.io, OpenStreetMap data) is made for search-as-you-type.
-const PLACE_TYPES = ['city', 'town', 'village', 'municipality', 'suburb', 'hamlet', 'island', 'borough', 'quarter'];
-// Nicknames the map data doesn't know.
-const CITY_ALIAS = { nyc: 'New York', 'new york city': 'New York', 'ny city': 'New York', manhattan: 'New York', sf: 'San Francisco',
-  'san fran': 'San Francisco', dc: 'Washington', 'washington dc': 'Washington', 'washington d.c.': 'Washington', saigon: 'Ho Chi Minh City', hcmc: 'Ho Chi Minh City',
-  bkk: 'Bangkok', kl: 'Kuala Lumpur', cdmx: 'Mexico City', 'ciudad de mexico': 'Mexico City', bombay: 'Mumbai', calcutta: 'Kolkata', peking: 'Beijing',
-  bsas: 'Buenos Aires', jogja: 'Yogyakarta', jogjakarta: 'Yogyakarta' };
-async function photon(q, cc) {
-  let u = 'https://photon.komoot.io/api/?limit=15&lang=en&osm_tag=place&q=' + encodeURIComponent(q);
-  if (cc) u += '&countrycode=' + cc.toUpperCase();
-  const r = await fetch(u); if (!r.ok) throw new Error('search');
-  return (await r.json()).features.filter(f => PLACE_TYPES.includes(f.properties.osm_value)).map(f => {
-    const p = f.properties, c = (p.countrycode || '').toLowerCase();
-    return { city: p.name, region: p.state || '', country: countryName(c) || p.country || '', cc: c,
-      lat: +f.geometry.coordinates[1].toFixed(5), lng: +f.geometry.coordinates[0].toFixed(5) };
-  });
-}
-async function searchPlaces(q, cc) {
-  const nq = norm(q).trim().replace(/\s+/g, ' ');
-  const tries = [CITY_ALIAS[nq] || q];
-  const short = q.replace(/\s+(city|town|village|stadt)$/i, '').trim();   // "Panama City" stays first, "Ubud town" → "Ubud"
-  if (short && short !== tries[0]) tries.push(short);
-  let res = [];
-  for (const t of tries) { res = res.concat(await photon(t, cc)); if (res.length >= 3) break; }
-  const seen = new Set();
-  return res.filter(x => { const k = norm(x.city + '|' + x.region + '|' + x.cc); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 8);
-}
-// For saving a typed town: try harder (also OpenStreetMap Nominatim, one single request).
-async function geocodeOne(city, cc) {
-  try { const r = await searchPlaces(city, cc); if (r.length) return r[0]; } catch (e) {}
-  const q = (CITY_ALIAS[norm(city).trim()] || city);
-  let u = 'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&accept-language=en&q=' + encodeURIComponent(q);
-  if (cc) u += '&countrycodes=' + cc;
-  const r = await fetch(u); if (!r.ok) throw new Error('geocode');
-  const x = (await r.json())[0];
-  return x ? Object.assign(placeFrom(x), { city }) : null;
-}
-async function countryBounds(cc) {
-  const u = `https://photon.komoot.io/api/?limit=1&lang=en&osm_tag=place:country&countrycode=${cc.toUpperCase()}&q=${encodeURIComponent(countryName(cc))}`;
-  const r = await fetch(u); if (!r.ok) return null;
-  const f = (await r.json()).features[0]; if (!f) return null;
-  const e = f.properties.extent; // [minLon, maxLat, maxLon, minLat]
-  const c = [f.geometry.coordinates[1], f.geometry.coordinates[0]];
-  return { center: c, bounds: e ? [[e[3], e[0]], [e[1], e[2]]] : [c, c] };
-}
 
 // People whose town has no pin yet (e.g. saved without internet): find it in the background.
 const pinTried = new Set();
@@ -465,43 +386,6 @@ async function fixMissingPins() {
   }
 }
 
-/* ---------- Combobox: type or pick ---------- */
-function combo(input, source, onPick) {
-  const wrap = input.parentNode;
-  const list = document.createElement('div'); list.className = 'clist'; list.hidden = true; wrap.appendChild(list);
-  let items = [], idx = -1, seq = 0;
-  const selectable = () => items.map((it, i) => it.head ? -1 : i).filter(i => i >= 0);
-  const draw = () => {
-    list.innerHTML = items.map((it, i) => it.head ? `<div class="chead">${esc(it.head)}</div>` : `<button type="button" data-i="${i}" class="${i === idx ? 'on' : ''}">${it.html}</button>`).join('');
-    list.hidden = !items.length;
-    $$('button', list).forEach(b => { b.onmousedown = e => e.preventDefault(); b.onclick = () => pick(+b.dataset.i); });
-    const on = $('button.on', list); if (on) on.scrollIntoView({ block: 'nearest' });
-  };
-  const pick = i => { const it = items[i]; if (!it || it.head) return; list.hidden = true; onPick(it); };
-  const update = () => { const my = ++seq; source(input.value.trim(), res => { if (my !== seq || document.activeElement !== input) return; items = res; idx = -1; draw(); }); };
-  input.addEventListener('focus', update);
-  input.addEventListener('input', update);
-  input.addEventListener('blur', () => setTimeout(() => { list.hidden = true; }, 200));
-  input.addEventListener('keydown', e => {
-    const s = selectable();
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault(); if (!s.length) return;
-      const pos = s.indexOf(idx); idx = s[e.key === 'ArrowDown' ? Math.min(s.length - 1, pos + 1) : Math.max(0, pos - 1)]; draw();
-    } else if (e.key === 'Enter') { if (!list.hidden && s.length) { e.preventDefault(); pick(idx >= 0 ? idx : s[0]); } }
-    else if (e.key === 'Escape') list.hidden = true;
-  });
-  const btn = $('.cbtn', wrap);
-  if (btn) { btn.onmousedown = e => e.preventDefault(); btn.onclick = () => { if (document.activeElement === input && !list.hidden) list.hidden = true; else { input.focus(); update(); } }; }
-}
-function placeFrom(r) {
-  const a = r.address || {}, cc = (a.country_code || '').toLowerCase();
-  return {
-    city: a.city || a.town || a.village || a.municipality || a.hamlet || a.suburb || a.county || r.name || '',
-    region: a.state || a.region || a.province || '',
-    country: countryName(cc) || a.country || '', cc,
-    lat: +(+r.lat).toFixed(5), lng: +(+r.lon).toFixed(5)
-  };
-}
 async function reverse(lat, lng) {
   const u = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=12&accept-language=en&lat=${lat}&lon=${lng}`;
   const r = await fetch(u); if (!r.ok) throw new Error('reverse');
@@ -662,6 +546,7 @@ function renderForm(id) {
     <div class="topbar"><button class="iconbtn" id="cancel" aria-label="Cancel">${I.x}</button><button class="btn small" type="submit" form="f">${I.check} Save</button></div>
     <div class="head"><div><h1>${orig ? 'Edit' : 'New person'}</h1></div></div>
     <form class="form" id="f" autocomplete="off">
+      ${orig ? '' : `<a class="card invitecard" href="#/invite"><span class="ic">${I.qr}</span><span><b>Let them type it in</b><small>Show a QR code – they fill in their own details on their phone.</small></span>${I.right}</a>`}
       <div class="card">
         <div class="field photo"><div id="ph">${avatar(p)}</div>
           <div class="btns"><label class="btn soft small">${I.camera} Photo<input type="file" accept="image/*" id="photo" hidden></label>
@@ -789,9 +674,7 @@ function renderForm(id) {
       res.push({ head: 'All countries' }, ...COUNTRIES.map(countryItem));
       return emit(res);
     }
-    const al = ALIAS[nq] ? COUNTRIES.filter(c => c.cc === ALIAS[nq]) : [];
-    const hits = COUNTRIES.map(c => [c, Math.max(rank(c.name, nq), c.de ? (rank(c.de, nq) >= 0 ? rank(c.de, nq) + 0.5 : -1) : -1) < 0 ? -1 : Math.min(...[rank(c.name, nq), c.de ? rank(c.de, nq) + 0.5 : -1].filter(v => v >= 0))]).filter(x => x[1] >= 0).sort((a, b) => a[1] - b[1] || a[0].name.localeCompare(b[0].name)).map(x => x[0]);
-    const all = [...al, ...hits.filter(c => !al.includes(c))];
+    const all = matchCountries(q);
     emit(all.length ? all.map(countryItem) : [{ head: 'No country found – just keep typing' }]);
   }, async it => {
     const changed = it.c.cc !== p.cc;
@@ -864,7 +747,85 @@ function renderForm(id) {
     if (!confirm(`Delete ${orig.name}? This cannot be undone.`)) return;
     Store.remove(orig.id); toast('Deleted'); location.hash = '#/people';
   };
-  if (!orig) setTimeout(() => $('#name').focus(), 100);
+  if (!orig && isWide()) setTimeout(() => $('#name').focus(), 100);
+}
+
+/* ---------- Invite: new friends type in their own details ---------- */
+// The QR code opens join.html with a one-time code. What they save goes straight into "people".
+const JOIN_URL = new URL('join.html', location.href.split('#')[0]).href;
+let inv = null, invTimer = null; // inv = { token, personId, url }
+function stopInviteWatch() { clearInterval(invTimer); invTimer = null; }
+function renderInvite() {
+  if (inv && !Store.get(inv.personId)) return showInvite();
+  inv = null;
+  const meta = { knownBy: 'both' };
+  $('#panel').innerHTML = `
+    <div class="topbar"><button class="iconbtn" id="cancel" aria-label="Back">${I.back}</button><span></span></div>
+    <div class="head"><div><h1>Let them add themselves</h1><div class="sub">They scan a QR code and type in their name, phone, Instagram and where they live.</div></div></div>
+    <form class="form" id="invf" autocomplete="off">
+      <div class="card">
+        <h2>Before you show it</h2>
+        <div class="field"><label for="metPlace">Where we met (optional)</label><input class="input" id="metPlace" placeholder="e.g. Ferry to the Gili Islands"></div>
+        <div class="field"><label>Who knows them</label>
+          <div class="seg" id="knownBy">${Object.entries(KNOWN).map(([k, l]) => `<button type="button" data-v="${k}" class="${meta.knownBy === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      </div>
+      <button class="btn block" type="submit" id="mk">${I.qr} Show QR code</button>
+      <p class="small muted invnote">The code works once and for 3 days. Only you two can see what they type in.</p>
+    </form>`;
+  $('#cancel').onclick = () => { location.hash = '#/new'; };
+  $$('#knownBy button').forEach(b => b.onclick = () => { meta.knownBy = b.dataset.v; $$('#knownBy button').forEach(x => x.classList.toggle('on', x === b)); });
+  $('#invf').onsubmit = async e => {
+    e.preventDefault();
+    if (!sb || !navigator.onLine) { toast('You need internet for this'); return; }
+    const mp = $('#metPlace').value.trim(); if (mp) meta.metPlace = mp;
+    meta.metDate = new Date().toISOString().slice(0, 10);
+    const token = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+    const personId = uid();
+    $('#mk').disabled = true;
+    const { error } = await sb.from('invites').insert({ token, person_id: personId, meta });
+    if (error) { console.warn('Invite failed', error); toast('Could not make the code – try again'); $('#mk').disabled = false; return; }
+    inv = { token, personId, url: JOIN_URL + '?i=' + token };
+    showInvite();
+  };
+}
+function showInvite() {
+  let svg = '';
+  if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(inv.url); q.make(); svg = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); }
+  $('#panel').innerHTML = `
+    <div class="topbar"><button class="iconbtn" id="cancel" aria-label="Back">${I.back}</button><span></span></div>
+    <div class="head"><div><h1>Scan to join</h1><div class="sub">Let them scan this with their phone camera.</div></div></div>
+    <div class="card qrcard">
+      <div class="qr">${svg || '<p class="muted">QR code needs internet – send the link instead.</p>'}</div>
+      <div class="waiting"><span class="spin"></span>Waiting for them to save…</div>
+    </div>
+    <div class="btnrow"><button class="btn soft small" id="share">${I.share} Send link</button><button class="btn soft small" id="copy">${I.copy} Copy link</button></div>
+    <p class="small muted invnote">Works once, for 3 days. You can leave this screen – they show up in your list as soon as they save.</p>
+    <button class="btn ghost small block" id="another">Make a new code</button>`;
+  $('#cancel').onclick = () => { location.hash = '#/people'; };
+  $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(inv.url); toast('Link copied'); } catch (e) { prompt('Copy this link:', inv.url); } };
+  $('#share').onclick = async () => {
+    if (navigator.share) { try { await navigator.share({ title: 'Pinpals', text: 'Add your details for Lena & Ramon:', url: inv.url }); } catch (e) {} }
+    else $('#copy').onclick();
+  };
+  $('#another').onclick = () => { inv = null; renderInvite(); };
+  stopInviteWatch();
+  invTimer = setInterval(() => { if (route !== 'invite' || !inv) return stopInviteWatch(); if (!document.hidden) Sync.run(); }, 4000);
+}
+// Called when new data arrives while the invite screen is open.
+function checkInvite() {
+  if (!inv) return;
+  const p = Store.get(inv.personId); if (!p) return;
+  inv = null; stopInviteWatch();
+  const place = [p.city, p.country].filter(Boolean).join(', ');
+  $('#panel').innerHTML = `
+    <div class="card invdone">
+      <div class="big">🎉</div>
+      ${avatar(p, 'big')}
+      <h2>${esc(p.name)} is in!</h2>
+      ${place ? `<p class="muted">${p.cc ? flag(p.cc) + ' ' : ''}${esc(place)}</p>` : ''}
+      <div class="btnrow"><a class="btn" href="#/p/${esc(p.id)}">Open</a><button class="btn soft" id="again">Invite another</button></div>
+    </div>`;
+  $('#again').onclick = () => renderInvite();
 }
 
 /* ---------- Settings ---------- */
@@ -940,12 +901,14 @@ function router() {
   const h = location.hash.replace(/^#\/?/, '') || 'map';
   const [r, id] = h.split('/');
   route = r;
+  if (r !== 'invite') stopInviteWatch();
   document.body.className = 'route-' + r;
   $('#panel').scrollTop = 0;
   if (r === 'map') { setTab('map'); renderMapBar(); if (isWide()) renderList(); else refresh(); }
   else if (r === 'people') { setTab('people'); renderList(); }
   else if (r === 'p') { setTab(isWide() ? 'map' : 'people'); renderDetail(id); }
   else if (r === 'new') { setTab('new'); renderForm(null); }
+  else if (r === 'invite') { setTab('new'); renderInvite(); }
   else if (r === 'edit') { setTab(''); renderForm(id); }
   else if (r === 'settings') { setTab('settings'); renderSettings(); }
   else { location.hash = '#/map'; return; }
